@@ -9,7 +9,7 @@
                 "${fileDirname}\\*.c",
                 "-o",
                 "${fileDirname}\\app.exe"
-            ]
+            ],
             "options": {
                 "cwd": "C:/Users/wangb/tools/msys64/ucrt64/bin"
             },
