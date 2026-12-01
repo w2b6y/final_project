@@ -1,0 +1,16 @@
+101|范特西|周杰伦|0|4|2001
+102|叶惠美|周杰伦|0|1|2003
+103|Abbey Road|The Beatles|1|0|1969
+104|The Dark Side of the Moon|Pink Floyd|1|2|1973
+105|Kind of Blue|Miles Davis|2|2|1959
+106|Time Out|The Dave Brubeck Quartet|2|0|1959
+107|Goldberg Variations|Glenn Gould|3|2|1981
+108|Random Access Memories|Daft Punk|4|3|2013
+109|Discovery|Daft Punk|4|0|2001
+110|My Beautiful Dark Twisted Fantasy|Kanye West|5|3|2010
+111|Channel Orange|Frank Ocean|6|4|2012
+112|万能青年旅店|万能青年旅店|7|1|2010
+113|Master of Puppets|Metallica|8|3|1986
+114|Interstellar OST|Hans Zimmer|9|2|2014
+115|La La Land OST|Justin Hurwitz|9|4|2016
+116|万里归途|Various Artists|10|1|2022

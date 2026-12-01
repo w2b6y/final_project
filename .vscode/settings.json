@@ -3,6 +3,6 @@
     "code-runner.runInTerminal": true,
     "code-runner.ignoreSelection": true,
     "code-runner.executorMap": {
-        "c": "cd $dir && \"C:/Users/wangb/tools/msys64/ucrt64/bin/gcc.exe\" -std=c17 -finput-charset=UTF-8 -fexec-charset=GBK -Iinclude -Llib *.c -o app.exe -lraylib -lopengl32 -lgdi32 -lwinmm && chcp 936 >nul && app.exe"
+        "c": "cd $dir && \"C:/Users/wangb/tools/msys64/ucrt64/bin/gcc.exe\" -std=c17 -finput-charset=UTF-8 -Iinclude -Llib *.c -o app.exe -lraylib -lopengl32 -lgdi32 -lwinmm && chcp 65001 >nul && app.exe"
     }
 }
