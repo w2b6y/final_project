@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Read one complete line. An oversized line is discarded as a unit. */
+/* File input only: the business module never reads from the keyboard. */
 static int readLine(FILE *stream, char *line, int size)
 {
     int ch, used = 0, invalid = 0;
@@ -35,25 +35,6 @@ static int parseInt(const char **cursor, int *value)
     return 1;
 }
 
-static int readInt(const char *prompt, int min, int max, int *value)
-{
-    char line[256];
-    const char *p;
-    int status;
-    for (;;) {
-        fputs(prompt, stdout);
-        fflush(stdout);
-        status = readLine(stdin, line, sizeof line);
-        if (!status) return 0;
-        p = line;
-        if (status > 0 && parseInt(&p, value)) {
-            while (isspace((unsigned char)*p)) ++p;
-            if (!*p && *value >= min && *value <= max) return 1;
-        }
-        printf("输入无效，请输入 %d 到 %d 的整数。\n", min, max);
-    }
-}
-
 static int validRating(const Rating *r)
 {
     return r->albumId > 0 && r->score >= 0 && r->score <= 5 &&
@@ -70,7 +51,7 @@ int findRatingIndexByAlbumId(const Rating ratings[], int ratingCount, int albumI
     return -1;
 }
 
-/* Accept current whitespace format and the earlier, pipe-separated format. */
+/* Read current whitespace format and the earlier pipe-separated format. */
 static int parseRating(const char *line, Rating *r)
 {
     int fields[5], i, pipeFormat = strchr(line, '|') != NULL;
@@ -130,74 +111,82 @@ int saveRatings(const char *filename, const Rating ratings[], int ratingCount)
     return ok;
 }
 
-/* Validate all input before creating a record, including cancellation at EOF. */
-static void editBehavior(const Album albums[], int albumCount,
-                         Rating ratings[], int *ratingCount, int maxCount, int action)
+enum EditAction { EDIT_SCORE, EDIT_FAVORITE, EDIT_LISTENED, EDIT_FEEDBACK, EDIT_TOGGLE };
+
+/* Collect/validate GUI values before this call; also validate at this boundary.
+ * Commit only after every check, so rejected actions cannot partially mutate data.
+ */
+static UserStatus editBehavior(const Album albums[], int albumCount,
+                               Rating ratings[], int *ratingCount, int maxCount,
+                               int albumId, enum EditAction action, int value)
 {
-    int albumId, index, value = 0;
-    Rating *r;
-    if (!ratings || !ratingCount || *ratingCount < 0 || *ratingCount > maxCount) {
-        puts("用户行为数组或数量无效。"); return;
-    }
-    if (!albums || albumCount <= 0) { puts("音乐资料库为空。"); return; }
-    if (!readInt("请输入专辑 ID：", 1, INT_MAX, &albumId)) return;
-    if (findAlbumIndexById(albums, albumCount, albumId) < 0) {
-        puts("专辑不存在，操作未保存。"); return;
-    }
+    int index;
+    Rating updated;
+    if (!ratings || !ratingCount || maxCount < 0 || *ratingCount < 0 ||
+        *ratingCount > maxCount || albumCount < 0 || (!albums && albumCount > 0) || albumId <= 0)
+        return USER_INVALID_ARGUMENT;
+    if (action == EDIT_SCORE && (value < 1 || value > 5)) return USER_INVALID_SCORE;
+    if ((action == EDIT_FAVORITE || action == EDIT_LISTENED) && value != 0 && value != 1)
+        return USER_INVALID_STATUS;
+    if (action == EDIT_FEEDBACK && (value < -1 || value > 1)) return USER_INVALID_FEEDBACK;
+    if (findAlbumIndexById(albums, albumCount, albumId) < 0) return USER_ALBUM_NOT_FOUND;
     index = findRatingIndexByAlbumId(ratings, *ratingCount, albumId);
-    if (index < 0 && *ratingCount >= maxCount) { puts("用户行为记录已满。"); return; }
-    if (action == 0 && !readInt("评分（1~5）：", 1, 5, &value)) return;
-    if (action == 2 && !readInt("已听状态（0 未听，1 已听）：", 0, 1, &value)) return;
-    if (action == 3 && !readInt("推荐反馈（-1 不感兴趣，0 无反馈，1 喜欢）：", -1, 1, &value)) return;
-    if (index < 0) {
-        index = (*ratingCount)++;
-        ratings[index] = (Rating){albumId, 0, 0, 0, 0};
+    if (index < 0 && *ratingCount >= maxCount) return USER_CAPACITY_FULL;
+    updated = index >= 0 ? ratings[index] : (Rating){albumId, 0, 0, 0, 0};
+    if (!validRating(&updated)) return USER_INVALID_ARGUMENT;
+    switch (action) {
+    case EDIT_SCORE: updated.score = value; break;
+    case EDIT_FAVORITE: updated.isFavorite = value; break;
+    case EDIT_LISTENED: updated.listened = value; break;
+    case EDIT_FEEDBACK: updated.feedback = value; break;
+    case EDIT_TOGGLE: updated.isFavorite = !updated.isFavorite; break;
     }
-    r = &ratings[index];
-    if (action == 0) r->score = value;
-    else if (action == 1) r->isFavorite = !r->isFavorite;
-    else if (action == 2) r->listened = value;
-    else r->feedback = value;
-    puts(action == 1 ? (r->isFavorite ? "收藏成功。" : "已取消收藏。") : "更新成功。");
+    if (index < 0) index = (*ratingCount)++;
+    ratings[index] = updated;
+    return USER_OK;
 }
 
-void rateAlbum(const Album a[], int n, Rating r[], int *c, int max)
-{ editBehavior(a, n, r, c, max, 0); }
-void toggleFavorite(const Album a[], int n, Rating r[], int *c, int max)
-{ editBehavior(a, n, r, c, max, 1); }
-void updateListenedStatus(const Album a[], int n, Rating r[], int *c, int max)
-{ editBehavior(a, n, r, c, max, 2); }
-void recordFeedback(const Album a[], int n, Rating r[], int *c, int max)
-{ editBehavior(a, n, r, c, max, 3); }
+UserStatus rateAlbum(const Album a[], int n, Rating r[], int *c, int max, int id, int score)
+{ return editBehavior(a, n, r, c, max, id, EDIT_SCORE, score); }
+UserStatus toggleFavorite(const Album a[], int n, Rating r[], int *c, int max, int id)
+{ return editBehavior(a, n, r, c, max, id, EDIT_TOGGLE, 0); }
+UserStatus setFavorite(const Album a[], int n, Rating r[], int *c, int max, int id, int favorite)
+{ return editBehavior(a, n, r, c, max, id, EDIT_FAVORITE, favorite); }
+UserStatus updateListenedStatus(const Album a[], int n, Rating r[], int *c, int max, int id, int listened)
+{ return editBehavior(a, n, r, c, max, id, EDIT_LISTENED, listened); }
+UserStatus recordFeedback(const Album a[], int n, Rating r[], int *c, int max, int id, int feedback)
+{ return editBehavior(a, n, r, c, max, id, EDIT_FEEDBACK, feedback); }
 
-static void printRecords(const Album albums[], int albumCount,
-                         const Rating ratings[], int ratingCount, int filter, int id)
+const char *getUserStatusMessage(UserStatus status)
 {
-    int i, index, found = 0;
-    puts("ID | 专辑名称 | 评分(0=未评) | 收藏 | 已听 | 推荐反馈");
-    for (i = 0; ratings && i < ratingCount; ++i) {
+    switch (status) {
+    case USER_OK: return "Updated successfully";
+    case USER_INVALID_ARGUMENT: return "Invalid user data or album ID";
+    case USER_ALBUM_NOT_FOUND: return "Album not found";
+    case USER_CAPACITY_FULL: return "User records are full";
+    case USER_INVALID_SCORE: return "Score must be between 1 and 5";
+    case USER_INVALID_STATUS: return "Status must be 0 or 1";
+    case USER_INVALID_FEEDBACK: return "Feedback must be -1, 0 or 1";
+    default: return "Unknown user result";
+    }
+}
+
+int queryRatings(const Rating ratings[], int ratingCount,
+                  UserRecordFilter filter, int albumId, int indices[], int maxResults)
+{
+    int i, written = 0;
+    if (ratingCount < 0 || (!ratings && ratingCount > 0) || maxResults < 0 ||
+        (!indices && maxResults > 0) || filter < USER_RECORDS_ALL || filter > USER_RECORDS_BY_ALBUM_ID ||
+        (filter == USER_RECORDS_BY_ALBUM_ID && albumId <= 0)) return -1;
+    for (i = 0; i < ratingCount && written < maxResults; ++i) {
         const Rating *r = &ratings[i];
-        if ((filter == 1 && r->score == 0) || (filter == 2 && !r->isFavorite) ||
-            (filter == 3 && !r->listened) || (filter == 4 && r->albumId != id)) continue;
-        index = albums ? findAlbumIndexById(albums, albumCount, r->albumId) : -1;
-        printf("%d | %s | %d | %s | %s | %s\n", r->albumId,
-               index < 0 ? "[专辑已删除]" : albums[index].title, r->score,
-               r->isFavorite ? "是" : "否", r->listened ? "是" : "否",
-               r->feedback > 0 ? "喜欢" : r->feedback < 0 ? "不感兴趣" : "无反馈");
-        ++found;
+        if ((filter == USER_RECORDS_RATED && r->score == 0) ||
+            (filter == USER_RECORDS_FAVORITES && !r->isFavorite) ||
+            (filter == USER_RECORDS_LISTENED && !r->listened) ||
+            (filter == USER_RECORDS_BY_ALBUM_ID && r->albumId != albumId)) continue;
+        indices[written++] = i;
     }
-    if (!found) puts("暂无符合条件的用户行为记录。");
-}
-
-void showRatings(const Album albums[], int albumCount, const Rating ratings[], int ratingCount)
-{
-    int filter, id = 0;
-    printRecords(albums, albumCount, ratings, ratingCount, 0, 0);
-    if (!ratings || ratingCount <= 0) return;
-    while (readInt("查询：1 已评分 / 2 收藏 / 3 已听 / 4 按ID / 0 返回：", 0, 4, &filter) && filter) {
-        if (filter == 4 && !readInt("请输入专辑 ID：", 1, INT_MAX, &id)) return;
-        printRecords(albums, albumCount, ratings, ratingCount, filter, id);
-    }
+    return written;
 }
 
 void getRatingStats(const Rating ratings[], int ratingCount,
@@ -214,7 +203,7 @@ void getRatingStats(const Rating ratings[], int ratingCount,
     if (listenedCount) *listenedCount = listened;
 }
 
-/* A zero preference from an explicit dislike is data, rather than cold start. */
+/* Explicit dislikes/one-star ratings are data even when their preference is 0. */
 void buildUserProfile(const Album albums[], int albumCount,
                       const Rating ratings[], int ratingCount, UserProfile *profile)
 {
@@ -247,60 +236,27 @@ void buildUserProfile(const Album albums[], int albumCount,
         if (moodCount[i]) profile->moodPref[i] /= moodCount[i];
 }
 
-/* Raw score averages complement the normalized, behavior-based preferences. */
-static void showCategoryStats(const Album albums[], int albumCount,
-                              const Rating ratings[], int ratingCount, int mood)
+void getUserCategoryStats(const Album albums[], int albumCount,
+                          const Rating ratings[], int ratingCount, UserCategoryStats *stats)
 {
-    double sums[GENRE_COUNT] = {0};
-    int counts[GENRE_COUNT] = {0}, i, index, category, size = mood ? MOOD_COUNT : GENRE_COUNT;
+    int i, index;
+    if (!stats) return;
+    memset(stats, 0, sizeof *stats);
     for (i = 0; albums && ratings && i < ratingCount; ++i) {
-        if (!validRating(&ratings[i]) || !ratings[i].score) continue;
-        index = findAlbumIndexById(albums, albumCount, ratings[i].albumId);
+        const Rating *r = &ratings[i];
+        const Album *a;
+        if (!validRating(r) || r->score == 0) continue;
+        index = findAlbumIndexById(albums, albumCount, r->albumId);
         if (index < 0) continue;
-        category = mood ? albums[index].mood : albums[index].genre;
-        if (category < 0 || category >= size) continue;
-        sums[category] += ratings[i].score;
-        ++counts[category];
+        a = &albums[index];
+        if (a->genre < 0 || a->genre >= GENRE_COUNT || a->mood < 0 || a->mood >= MOOD_COUNT) continue;
+        stats->genreAverage[a->genre] += r->score;
+        stats->moodAverage[a->mood] += r->score;
+        ++stats->genreRatedCount[a->genre];
+        ++stats->moodRatedCount[a->mood];
     }
-    for (i = 0; i < size; ++i) {
-        printf("%s：", mood ? getMoodName(i) : getGenreName(i));
-        if (counts[i]) printf("平均 %.2f 分（%d 张）\n", sums[i] / counts[i], counts[i]);
-        else puts("暂无评分");
-    }
-}
-
-static void showPreferences(const double values[], int count, int mood)
-{
-    double best = 0.0;
-    int i;
-    for (i = 0; i < count; ++i) {
-        printf("%s：%.3f\n", mood ? getMoodName(i) : getGenreName(i), values[i]);
-        if (values[i] > best) best = values[i];
-    }
-    printf("最偏好的%s：", mood ? "情绪" : "风格");
-    if (best == 0.0) puts("暂无正向偏好");
-    else {
-        for (i = 0; i < count; ++i)
-            if (values[i] >= best - 1e-9) printf("%s ", mood ? getMoodName(i) : getGenreName(i));
-        putchar('\n');
-    }
-}
-
-void showUserProfile(const Album albums[], int albumCount,
-                     const Rating ratings[], int ratingCount, UserProfile *profile)
-{
-    int rated, favorite, listened;
-    if (!profile) return;
-    buildUserProfile(albums, albumCount, ratings, ratingCount, profile);
-    getRatingStats(ratings, ratingCount, &rated, &favorite, &listened);
-    printf("已评分：%d，收藏：%d，已听：%d\n", rated, favorite, listened);
-    if (!profile->hasData) { puts("暂无足够偏好数据。"); return; }
-    puts("风格偏好（0~1）：");
-    showPreferences(profile->genrePref, GENRE_COUNT, 0);
-    puts("情绪偏好（0~1）：");
-    showPreferences(profile->moodPref, MOOD_COUNT, 1);
-    puts("各风格平均评分：");
-    showCategoryStats(albums, albumCount, ratings, ratingCount, 0);
-    puts("各情绪平均评分：");
-    showCategoryStats(albums, albumCount, ratings, ratingCount, 1);
+    for (i = 0; i < GENRE_COUNT; ++i)
+        if (stats->genreRatedCount[i]) stats->genreAverage[i] /= stats->genreRatedCount[i];
+    for (i = 0; i < MOOD_COUNT; ++i)
+        if (stats->moodRatedCount[i]) stats->moodAverage[i] /= stats->moodRatedCount[i];
 }
