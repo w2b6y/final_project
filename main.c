@@ -1,4 +1,4 @@
-#include <stdio.h>      
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
@@ -111,13 +111,176 @@ void DrawSettingsPage(AppState *state)
     DrawText(TextFormat("Genre: %.2f | Mood: %.2f", state->genreWeight, 1.0f - state->genreWeight), 140, 250, 20, DARKGRAY);
     DrawText(TextFormat("Recommended: %.2f | %.2f", DEFAULT_GENRE_WEIGHT, DEFAULT_MOOD_WEIGHT), 140, 280, 20, GRAY);
 }
+/*User页*/
+
+
+void showUserActivityTab(AppState *state)
+{
+    static int scrollIdx = 0;
+    static int activeIdx = -1;
+    static char tipMsg[128] = "Select a record on the left to edit.";
+    static char listBuf[MAX_RATINGS * 128];
+    int offset = 0;
+    listBuf[0] = '\0';
+
+    for (int i = 0; i < state->ratingCount; i++) {
+        const Rating *r = &state->ratings[i];
+        const char *fb = (r->feedback == 1) ? "Like"
+                       : (r->feedback == -1 ? "Dislike" : "None");
+
+        /* 如果专辑库有数据就查名字，暂时为空就显示 Album #ID */
+        int aIdx = findAlbumIndexById(state->albums, state->albumCount, r->albumId);
+        const char *name = (aIdx >= 0) ? state->albums[aIdx].title : "Album";
+
+        if (offset < (int)sizeof(listBuf) - 1) {
+            offset += snprintf(listBuf + offset, sizeof(listBuf) - offset,
+                               "%s#%d %s | S:%d | %s | %s | %s",
+                               (i == 0 ? "" : ";"),
+                               r->albumId, name, r->score,
+                               r->isFavorite ? "Fav" : "-",
+                               r->listened ? "Listened" : "Unread",
+                               fb);
+        }
+    }
+
+    if (activeIdx >= state->ratingCount) activeIdx = -1;
+    GuiListView((Rectangle){ 30, 120, 450, 440 }, listBuf, &scrollIdx, &activeIdx);
+    GuiGroupBox((Rectangle){ 500, 120, 270, 440 }, "Edit Selected Record");
+
+    if (activeIdx >= 0 && activeIdx < state->ratingCount) {
+        const Rating *sel = &state->ratings[activeIdx];
+        const char *fb = (sel->feedback == 1) ? "Like"
+                       : (sel->feedback == -1 ? "Dislike" : "None");
+
+        /* 当前详情 */
+        DrawText(TextFormat("Album ID: %d", sel->albumId),             518, 145, 20, DARKBLUE);
+        DrawText(TextFormat("Score: %d / 5", sel->score),              518, 178, 18, DARKGRAY);
+        DrawText(TextFormat("Favorite: %s", sel->isFavorite ? "YES" : "NO"), 518, 204, 18, DARKGRAY);
+        DrawText(TextFormat("Listened: %s", sel->listened ? "YES" : "NO"),   518, 230, 18, DARKGRAY);
+        DrawText(TextFormat("Feedback: %s", fb),                       518, 256, 18, DARKGRAY);
+
+        /* 功能 1：给专辑评分（用 5 个小按钮代替输入框，绝不会输错！） */
+        DrawText("Rate (1~5):", 518, 294, 18, DARKGRAY);
+        for (int s = 1; s <= 5; s++) {
+            Rectangle btn = { 518 + (s - 1) * 48, 320, 42, 34 };
+            if (GuiButton(btn, TextFormat("%d", s))) {
+                // TODO(组员 B): setAlbumScore(state->albums, state->albumCount, state->ratings, &state->ratingCount, MAX_RATINGS, sel->albumId, s);
+                // TODO(组员 B): buildUserProfile(state->albums, state->albumCount, state->ratings, state->ratingCount, &state->profile);
+                snprintf(tipMsg, sizeof(tipMsg), "TODO: Set Album #%d score -> %d", sel->albumId, s);
+            }
+        }
+
+        /* 功能 2：收藏 / 取消收藏 */
+        if (GuiButton((Rectangle){ 518, 372, 234, 38 },
+                      sel->isFavorite ? "Remove Favorite" : "Add to Favorite")) {
+            // TODO(组员 B): toggleAlbumFavorite(state->albums, state->albumCount, state->ratings, &state->ratingCount, MAX_RATINGS, sel->albumId);
+            // TODO(组员 B): buildUserProfile(state->albums, state->albumCount, state->ratings, state->ratingCount, &state->profile);
+            snprintf(tipMsg, sizeof(tipMsg), "TODO: Toggle favorite for Album #%d", sel->albumId);
+        }
+
+        /* 功能 3：修改已听状态 */
+        if (GuiButton((Rectangle){ 518, 420, 234, 38 },
+                      sel->listened ? "Mark as Unlistened" : "Mark as Listened")) {
+            // TODO(组员 B): setAlbumListened(state->albums, state->albumCount, state->ratings, &state->ratingCount, MAX_RATINGS, sel->albumId, !sel->listened);
+            // TODO(组员 B): buildUserProfile(state->albums, state->albumCount, state->ratings, state->ratingCount, &state->profile);
+            snprintf(tipMsg, sizeof(tipMsg), "TODO: Toggle listened for Album #%d", sel->albumId);
+        }
+
+        /* 功能 4：推荐反馈（Like / None / Dislike） */
+        DrawText("Feedback:", 518, 470, 18, DARKGRAY);
+        if (GuiButton((Rectangle){ 518, 496, 74, 36 }, "Like")) {
+            // TODO(组员 B): setAlbumFeedback(state->albums, state->albumCount, state->ratings, &state->ratingCount, MAX_RATINGS, sel->albumId, 1);
+            // TODO(组员 B): buildUserProfile(state->albums, state->albumCount, state->ratings, state->ratingCount, &state->profile);
+            snprintf(tipMsg, sizeof(tipMsg), "TODO: Feedback Like for #%d", sel->albumId);
+        }
+        if (GuiButton((Rectangle){ 598, 496, 74, 36 }, "None")) {
+            // TODO(组员 B): setAlbumFeedback(state->albums, state->albumCount, state->ratings, &state->ratingCount, MAX_RATINGS, sel->albumId, 0);
+            // TODO(组员 B): buildUserProfile(state->albums, state->albumCount, state->ratings, state->ratingCount, &state->profile);
+            snprintf(tipMsg, sizeof(tipMsg), "TODO: Clear feedback for #%d", sel->albumId);
+        }
+        if (GuiButton((Rectangle){ 678, 496, 74, 36 }, "Skip")) {
+            // TODO(组员 B): setAlbumFeedback(state->albums, state->albumCount, state->ratings, &state->ratingCount, MAX_RATINGS, sel->albumId, -1);
+            // TODO(组员 B): buildUserProfile(state->albums, state->albumCount, state->ratings, state->ratingCount, &state->profile);
+            snprintf(tipMsg, sizeof(tipMsg), "TODO: Feedback Dislike for #%d", sel->albumId);
+        }
+    } else {
+        DrawText("Click a row on the left", 530, 290, 18, GRAY);
+    }
+
+    DrawText(TextFormat("Records: %d | %s", state->ratingCount, tipMsg), 30, 585, 18, DARKGRAY);
+}
+
+void showUserProfileTab(AppState *state)
+{
+    GuiGroupBox((Rectangle){ 30, 120, 740, 440 }, "User Preference Profile (0.00 ~ 1.00)");
+
+    /* 刷新画像按钮（调用组员 B 已实现的 buildUserProfile） */
+    if (GuiButton((Rectangle){ 590, 580, 180, 38 }, "Refresh Profile")) {
+        buildUserProfile(state->albums, state->albumCount,
+                         state->ratings, state->ratingCount,
+                         &state->profile);
+    }
+
+    if (!state->profile.hasData) {
+        DrawText("No preference data yet.", 260, 280, 22, GRAY);
+        DrawText("(Need loaded albums + user ratings to build profile)", 140, 320, 18, LIGHTGRAY);
+        return;
+    }
+
+    /* 左侧：11 种风格偏好进度条 */
+    DrawText("Genre Preferences", 55, 145, 20, DARKBLUE);
+    for (int g = 0; g < GENRE_COUNT; g++) {
+        int y = 180 + g * 32;
+        double val = state->profile.genrePref[g];
+        DrawText(GetGenreNameEn(g), 55, y, 17, DARKGRAY);
+
+        /* 底槽 + 蓝色填充条 */
+        DrawRectangle(175, y + 2, 160, 16, LIGHTGRAY);
+        DrawRectangle(175, y + 2, (int)(160 * val), 16, SKYBLUE);
+        DrawText(TextFormat("%.2f", val), 345, y, 17, DARKBLUE);
+    }
+
+    /* 右侧：5 种情绪偏好进度条 */
+    DrawText("Mood Preferences", 440, 145, 20, DARKGREEN);
+    for (int m = 0; m < MOOD_COUNT; m++) {
+        int y = 180 + m * 46;
+        double val = state->profile.moodPref[m];
+        DrawText(GetMoodNameEn(m), 440, y, 17, DARKGRAY);
+
+        DrawRectangle(545, y + 2, 150, 16, LIGHTGRAY);
+        DrawRectangle(545, y + 2, (int)(150 * val), 16, GREEN);
+        DrawText(TextFormat("%.2f", val), 705, y, 17, DARKGREEN);
+    }
+}
+
 
 void DrawUserPage(AppState *state)
 {
-    GuiPanel((Rectangle){ 100, 60, 600, 360 }, "Page 2 - Users");
-    DrawText("Inside Users.", 140, 140, 20, DARKGRAY);
-    if (GuiButton((Rectangle){ 300, 320, 200, 48 }, "< Back")) {
+    static int activeTab = 0;
+    /* 顶部标题 + 返回按钮 */
+    DrawText("Page 2 - User Activity & Profile", 30, 24, 24, DARKBLUE);
+    if (GuiButton((Rectangle){ 650, 20, 120, 36 }, "< Back")) {
         state->currentPage = PAGE_MAIN_MENU;
+    }
+
+    /* 两个 Tab 切换按钮 + 底部蓝色选中指示线 */
+    if (GuiButton((Rectangle){ 30, 68, 200, 34 }, "1. Activity & Edit")) {
+        activeTab = 0;
+    }
+    if (GuiButton((Rectangle){ 242, 68, 220, 34 }, "2. Preference Profile")) {
+        activeTab = 1;
+        /* 每次切过来自动刷新一次画像 */
+        buildUserProfile(state->albums, state->albumCount,
+                         state->ratings, state->ratingCount,
+                         &state->profile);
+    }
+    DrawRectangle(activeTab == 0 ? 30 : 242, 102, activeTab == 0 ? 200 : 220, 3, DARKBLUE);
+
+    /* 根据当前 Tab 画出对应内容 */
+    if (activeTab == 0) {
+        showUserActivityTab(state);
+    } else {
+        showUserProfileTab(state);
     }
 }
 
@@ -160,8 +323,8 @@ void DrawRecommendationsPage(AppState *state)
     if (GuiButton((Rectangle){ 300, 320, 200, 48 }, "< Back")) {
         state->currentPage = PAGE_MAIN_MENU;
     }
-    GuiGroupBox((Rectangle){ 260, 190, 260, 40 }, TextFormat(" AlbumID Score ")); 
-    GuiGroupBox((Rectangle){ 260, 240, 260, 24 }, TextFormat("2.AlbumID Score")); 
+    GuiGroupBox((Rectangle){ 260, 190, 260, 40 }, TextFormat(" AlbumID Score "));
+    GuiGroupBox((Rectangle){ 260, 240, 260, 24 }, TextFormat("2.AlbumID Score"));
     GuiGroupBox((Rectangle){ 260, 270, 260, 24 }, TextFormat("3.AlbumID Score"));
 }
 
