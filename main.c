@@ -11,7 +11,7 @@
 #include "common.h"     // 全组结构体、常量、文件路径宏（FILE_ALBUMS 等）
 #include "album.h"      // 组员 A（GitHub 已提交部分：findAlbumIndexById / getGenreName / getMoodName 等）
 #include "user.h"       // 组员 B（GitHub 已完整提交：loadRatings / saveRatings / buildUserProfile / getRatingStats）
-// #include "recommend.h"  // TODO(组员 C): GitHub 尚未提交 recommend.h / recommend.c
+#include "recommend.h"  // 组员 C：generateRecommendations
 #include "config.h"     // 组员 D：loadConfig / saveConfig
 
 
@@ -286,46 +286,120 @@ void DrawUserPage(AppState *state)
 
 void DrawAlbumsPage(AppState *state)
 {
-    GuiPanel((Rectangle){ 100, 60, 600, 360 }, "Page 1 - Album Library");
-    DrawText("Inside Album Library.", 140, 140, 20, DARKGRAY);
-    if (GuiButton((Rectangle){ 300, 320, 200, 48 }, "< Back")) {
+    static int scrollIdx = 0;
+    static int activeIdx = -1;
+    static char tipMsg[128] = "Waiting for Group A to finish album.c interfaces.";
+
+    DrawText("Page 1 - Album Library", 30, 24, 24, DARKBLUE);
+    if (GuiButton((Rectangle){ 650, 20, 120, 36 }, "< Back")) {
         state->currentPage = PAGE_MAIN_MENU;
     }
-static int scrollIdx = 0;
-static int activeIdx = -1;
 
-/* 1. 把 albums[] 拼成以 ';' 分隔的字符串 */
-static char listBuf[MAX_ALBUMS * 160];
-int offset = 0;
-listBuf[0] = '\0';
-
-for (int i = 0; i < state->albumCount; i++) {
-    offset += snprintf(listBuf + offset, sizeof(listBuf) - offset,"%s%d | %s - %s (%d)",
-    (i == 0 ? "" : ";"),state->albums[i].id, state->albums[i].title, state->albums[i].artist, state->albums[i].year);
-}
-
-/* 2. 画列表 */
-GuiListView((Rectangle){ 120, 90, 560, 300 }, listBuf, &scrollIdx, &activeIdx);
-
-/* 3. 点选某行后，配合右侧按钮操作该专辑 */
-if (activeIdx >= 0 && activeIdx < state->albumCount) {
-    if (GuiButton((Rectangle){ 580, 90, 160, 44 }, "Delete")) {
-        /* 用 albums[activeIdx].id 删除 */
-        activeIdx = -1;   // 删完重置选中项，防止越界
+    static char listBuf[MAX_ALBUMS * 160];
+    int offset = 0;
+    listBuf[0] = '\0';
+    for (int i = 0; i < state->albumCount; i++) {
+        const Album *a = &state->albums[i];
+        if (offset < (int)sizeof(listBuf) - 1) {
+            offset += snprintf(listBuf + offset, sizeof(listBuf) - offset,
+                               "%s%d | %s - %s (%d)",
+                               (i == 0 ? "" : ";"), a->id, a->title, a->artist, a->year);
+        }
     }
-}
+    if (activeIdx >= state->albumCount) activeIdx = -1;
+
+    GuiListView((Rectangle){ 30, 80, 520, 480 }, listBuf, &scrollIdx, &activeIdx);
+
+    GuiGroupBox((Rectangle){ 570, 80, 200, 190 }, "Selected Album");
+    if (activeIdx >= 0 && activeIdx < state->albumCount) {
+        const Album *sel = &state->albums[activeIdx];
+        DrawText(TextFormat("ID: %d", sel->id),                       585, 110, 18, DARKBLUE);
+        DrawText(TextFormat("Year: %d", sel->year),                   585, 140, 18, DARKGRAY);
+        DrawText(TextFormat("Genre: %s", GetGenreNameEn(sel->genre)), 585, 170, 18, DARKGRAY);
+        DrawText(TextFormat("Mood: %s", GetMoodNameEn(sel->mood)),    585, 200, 18, DARKGREEN);
+    } else {
+        DrawText("No selection", 612, 165, 18, GRAY);
+    }
+
+    if (GuiButton((Rectangle){ 570, 290, 200, 42 }, "+ Add Album"))   snprintf(tipMsg, sizeof(tipMsg), "TODO(A): Add album");
+    if (GuiButton((Rectangle){ 570, 344, 200, 42 }, "Edit Selected")) snprintf(tipMsg, sizeof(tipMsg), "TODO(A): Edit album");
+    if (GuiButton((Rectangle){ 570, 398, 200, 42 }, "Delete"))        snprintf(tipMsg, sizeof(tipMsg), "TODO(A): Delete album");
+    if (GuiButton((Rectangle){ 570, 452, 200, 42 }, "Sort / Filter")) snprintf(tipMsg, sizeof(tipMsg), "TODO(A): Sort / Filter");
+    if (GuiButton((Rectangle){ 570, 506, 200, 42 }, "Album Stats"))   snprintf(tipMsg, sizeof(tipMsg), "TODO(A): Album stats");
+
+    DrawText(TextFormat("Albums: %d | %s", state->albumCount, tipMsg), 30, 585, 17, DARKGRAY);
 }
 
 void DrawRecommendationsPage(AppState *state)
 {
-    GuiPanel((Rectangle){ 100, 60, 600, 360 }, "Page 3 - Recommendations");
-    DrawText("Inside Recommendations.", 140, 140, 20, DARKGRAY);
-    if (GuiButton((Rectangle){ 300, 320, 200, 48 }, "< Back")) {
+    static char tipMsg[128] = "Click 'Generate Top-5' to compute recommendations.";
+
+    DrawText("Page 3 - Recommendations", 30, 24, 24, DARKBLUE);
+    if (GuiButton((Rectangle){ 650, 20, 120, 36 }, "< Back")) {
         state->currentPage = PAGE_MAIN_MENU;
     }
-    GuiGroupBox((Rectangle){ 260, 190, 260, 40 }, TextFormat(" AlbumID Score "));
-    GuiGroupBox((Rectangle){ 260, 240, 260, 24 }, TextFormat("2.AlbumID Score"));
-    GuiGroupBox((Rectangle){ 260, 270, 260, 24 }, TextFormat("3.AlbumID Score"));
+
+    DrawText(TextFormat("Weights: Genre %.2f | Mood %.2f", state->genreWeight, state->moodWeight),
+             30, 80, 18, DARKGRAY);
+
+    if (GuiButton((Rectangle){ 550, 72, 220, 38 }, "Generate Top-5")) {
+        buildUserProfile(state->albums, state->albumCount,
+                         state->ratings, state->ratingCount, &state->profile);
+        state->resultCount = generateRecommendations(
+            state->albums, state->albumCount, state->ratings, state->ratingCount,
+            &state->profile, state->genreWeight, state->moodWeight,
+            state->results, TOP_RECOMMEND
+        );
+        snprintf(tipMsg, sizeof(tipMsg),
+                 state->resultCount > 0 ? "Generated %d recommendations." : "No candidates yet.",
+                 state->resultCount);
+    }
+
+    if (state->resultCount <= 0) {
+        GuiGroupBox((Rectangle){ 30, 126, 740, 440 }, "Recommendation Results");
+        DrawText("No recommendations yet.", 275, 325, 22, GRAY);
+    } else {
+        for (int i = 0; i < state->resultCount; i++) {
+            const RecommendResult *rec = &state->results[i];
+            int aIdx = findAlbumIndexById(state->albums, state->albumCount, rec->albumId);
+            int y = 126 + i * 88;
+
+            DrawRectangleRec((Rectangle){ 30, y, 740, 78 }, WHITE);
+            DrawRectangleLines(30, y, 740, 78, LIGHTGRAY);
+
+            if (aIdx >= 0) {
+                const Album *a = &state->albums[aIdx];
+                DrawText(TextFormat("#%d [%d] %s - %s", i + 1, a->id, a->title, a->artist),
+                         46, y + 12, 19, DARKBLUE);
+                DrawText(TextFormat("%s / %s | G:%.2f  M:%.2f  Total:%.2f",
+                                    GetGenreNameEn(a->genre), GetMoodNameEn(a->mood),
+                                    rec->genreScore, rec->moodScore, rec->totalScore),
+                         46, y + 44, 16, DARKGRAY);
+            } else {
+                DrawText(TextFormat("#%d Album #%d | Total: %.2f", i + 1, rec->albumId, rec->totalScore),
+                         46, y + 26, 19, DARKBLUE);
+            }
+
+            if (GuiButton((Rectangle){ 592, y + 20, 78, 36 }, "Like")) {
+                if (recordFeedback(state->albums, state->albumCount,
+                                   state->ratings, &state->ratingCount, MAX_RATINGS, rec->albumId, 1) == USER_OK) {
+                    buildUserProfile(state->albums, state->albumCount,
+                                     state->ratings, state->ratingCount, &state->profile);
+                    snprintf(tipMsg, sizeof(tipMsg), "Liked #%d", rec->albumId);
+                }
+            }
+            if (GuiButton((Rectangle){ 678, y + 20, 78, 36 }, "Skip")) {
+                if (recordFeedback(state->albums, state->albumCount,
+                                   state->ratings, &state->ratingCount, MAX_RATINGS, rec->albumId, -1) == USER_OK) {
+                    buildUserProfile(state->albums, state->albumCount,
+                                     state->ratings, state->ratingCount, &state->profile);
+                    snprintf(tipMsg, sizeof(tipMsg), "Skipped #%d", rec->albumId);
+                }
+            }
+        }
+    }
+
+    DrawText(tipMsg, 30, 588, 17, DARKGRAY);
 }
 
 void DrawMainMenu(AppState *state)
